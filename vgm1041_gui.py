@@ -11,6 +11,9 @@ import webbrowser
 import serial
 import serial.tools.list_ports
 
+TARGET_VID = 0x0403
+TARGET_PID = 0x6015
+
 
 def resource_path(relative_path):
   """Get absolute path to resource, works for dev and for PyInstaller."""
@@ -20,6 +23,14 @@ def resource_path(relative_path):
   except AttributeError:
     base_path = os.path.abspath(".")
   return os.path.join(base_path, relative_path)
+
+
+def is_target_mixer_port(port_info):
+  """Return True if the port matches the FT231X VID/PID for the VGM1041 bridge."""
+  if port_info.vid == TARGET_VID and port_info.pid == TARGET_PID:
+    return True
+  hwid = (port_info.hwid or "").upper()
+  return "VID_0403&PID_6015" in hwid or "0403:6015" in hwid
 
 
 class VGM1041RemoteApp:
@@ -429,17 +440,30 @@ class VGM1041RemoteApp:
     btn_apply.pack(pady=10)
 
   def refresh_port_list(self):
-    ports = [port.device for port in serial.tools.list_ports.comports()]
+    port_infos = list(serial.tools.list_ports.comports())
+    ports = [port.device for port in port_infos]
     self.port_cb["values"] = ports
-    if ports:
+
+    matched = [port.device for port in port_infos if is_target_mixer_port(port)]
+    if matched:
+      self.port_cb.set(matched[0])
+    elif ports:
       self.port_cb.set(ports[0])
 
   def auto_connect_and_wake(self):
-    ports = [port.device for port in serial.tools.list_ports.comports()]
-    if ports:
-      self.port_cb.set(ports[0])
+    port_infos = list(serial.tools.list_ports.comports())
+    matched = [port.device for port in port_infos if is_target_mixer_port(port)]
+    if matched:
+      self.port_cb.set(matched[0])
       self.manual_connect()
       self.root.after(500, lambda: self.send_key(b" "))
+    elif port_infos:
+      self.port_cb.set(port_infos[0].device)
+      self.term_text.insert(
+          tk.END,
+          "\n--- No VID 0403 / PID 6015 COM port detected automatically."
+          " Selected first available port; click Connect if needed. ---\n",
+      )
     else:
       self.term_text.insert(
           tk.END,
